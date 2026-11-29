@@ -19,6 +19,10 @@
 #include "PathDataExtensions.hpp"
 #include "GameAutoPlayer.hpp"
 
+#if ARCHIPELAGO_CLIENT
+#include "Archipelago.hpp"
+#endif
+
 ALIVE_VAR(1, 0x5ca4d8, s8, sQuicksave_SaveNextFrame_5CA4D8, 0);
 ALIVE_VAR(1, 0x5ca4d9, s8, sQuicksave_LoadNextFrame_5CA4D9, 0);
 
@@ -59,7 +63,12 @@ PauseMenuPageEntry PauseMenu__PageEntryList_Main_55E1C8[11] = {
 #else
     {2, 184, 92, 0, "controls", 128u, 16u, 255u, 1u},
 #endif
+#if ARCHIPELAGO_CLIENT
+    // Add level select entry
+    {2, 184, 114, 0, "archipelago", 128u, 16u, 255u, 1u},
+#else
     {2, 184, 114, 0, "status", 128u, 16u, 255u, 1u},
+#endif
     {2, 184, 136, 0, "save", 128u, 16u, 255u, 1u},
     {2, 184, 158, 0, "load", 128u, 16u, 255u, 1u},
     {2, 184, 180, 0, "restart path", 128u, 16u, 255u, 1u},
@@ -542,6 +551,174 @@ EXPORT void PauseMenu::Remove_At_Credits_Screen_490D30()
         field_6_flags.Set(BaseGameObject::eDead_Bit3);
     }
 }
+
+#if ARCHIPELAGO_CLIENT
+// CUSTOM PAUSE MENU FOR ARCHIPELAGO
+class ArchipelagoPauseMenu;
+struct ArchipelagoPauseMenuItem final
+{
+    const char_type* text;
+    std::function<void(ArchipelagoPauseMenu*)> callback;
+};
+
+std::vector<ArchipelagoPauseMenu*> archipelagoMenuStack;
+
+class ArchipelagoPauseMenu
+{
+public:
+    ArchipelagoPauseMenu(std::vector<ArchipelagoPauseMenuItem>* items, const char_type* titleStr)
+    {
+        entries = items;
+        title = std::string(titleStr);
+        CompileEntries();
+    }
+
+    virtual ~ArchipelagoPauseMenu() { }
+
+    virtual void CompileEntries()
+    {
+        compiledEntries.clear();
+
+        if (index > maxScrollDown)
+        {
+            scrollDownIndex = index - maxScrollDown;
+        }
+        else
+        {
+            scrollDownIndex = 0;
+        }
+
+        s32 o = 0;
+        s32 size = 0;
+        if (entries != nullptr)
+        {
+            size = static_cast<s32>(entries->size());
+            for (s32 i = scrollDownIndex; i < std::min(size, scrollDownIndex + 7); i++)
+            {
+                const auto item = (*entries)[i];
+                compiledEntries.push_back({0, 184, (s16)(57 + (22 * o)), 0, item.text, 0x80, 0x10, 0xFF, Centre});
+                o++;
+            }
+        }
+        compiledEntries.push_back({0, 184, 16, 0, title.c_str(), 127, 127, 127, Centre});
+        if (size > 7 && index < size - 2)
+        {
+            compiledEntries.push_back({0, 184, 210, 0, kDown, 127, 127, 127, Centre});
+        }
+        if (index > 5)
+        {
+            compiledEntries.push_back({0, 184, 42, 0, kUp, 127, 127, 127, Centre});
+        }
+        compiledEntries.push_back({0, 0, 0, 0, nullptr, 0, 0, 0, 0});
+        mMenuPage.field_0_fn_update = &PauseMenu::ArchipelagoPauseMenuUpdate;
+        mMenuPage.field_4_fn_render = &PauseMenu::Page_Base_Render_490A50;
+        mMenuPage.field_C_selected_index = 0;
+        mMenuPage.field_8_menu_items = compiledEntries.data();
+        mMenuPage.field_E_background_r = 127;
+        mMenuPage.field_F_background_g = 127;
+        mMenuPage.field_10_background_b = 127;
+    }
+
+    void SetText(char_type* text)
+    {
+        (*entries)[index].text = text;
+        compiledEntries[index].field_8_text = text;
+    }
+
+    void ClosePauseMenu()
+    {
+        pPauseMenu_5C9300->word12C_flags &= ~1;
+        SFX_Play_46FBA0(SoundEffect::PossessEffect_17, 40, 2400);
+        GetSoundAPI().SND_Restart();
+        archipelagoMenuStack.clear();
+    }
+
+    void Update(PauseMenu* pm)
+    {
+        auto input = sInputObject_5BD4E0.field_0_pads[sCurrentControllerIndex_5C1BBE].field_C_held;
+        if (input & InputCommands::Enum::eDown)
+        {
+            if (++index >= static_cast<s32>(entries->size()))
+            {
+                index = 0;
+            }
+            SFX_Play_46FBA0(SoundEffect::MenuNavigation_52, 45, 400);
+
+            CompileEntries();
+        }
+        else if (input & InputCommands::Enum::eUp)
+        {
+            if (--index < 0)
+            {
+                index = static_cast<s32>(entries->size()) - 1;
+            }
+            SFX_Play_46FBA0(SoundEffect::MenuNavigation_52, 45, 400);
+
+            CompileEntries();
+        }
+        else if (input & InputCommands::Enum::eBack)
+        {
+            SFX_Play_46FBA0(SoundEffect::PossessEffect_17, 40, 2400);
+            GoBack(pm);
+        }
+        else if (input & InputCommands::Enum::eUnPause_OrConfirm)
+        {
+            (*entries)[index].callback(this);
+            SFX_Play_46FA90(SoundEffect::IngameTransition_84, 90);
+            CompileEntries();
+        }
+
+        pm->field_144_active_menu.field_C_selected_index = static_cast<s16>(index - scrollDownIndex);
+    }
+
+    void Activate()
+    {
+        CompileEntries();
+        archipelagoMenuStack.push_back(this);
+        SetLastPageStack(pPauseMenu_5C9300);
+    }
+
+    void GoBack(PauseMenu* pm)
+    {
+        archipelagoMenuStack.pop_back();
+        SetLastPageStack(pm);
+    }
+
+    void SetLastPageStack(PauseMenu* pm)
+    {
+        if (archipelagoMenuStack.size() > 0)
+            memcpy(&pm->field_144_active_menu, &archipelagoMenuStack[archipelagoMenuStack.size() - 1]->mMenuPage, sizeof(pm->field_144_active_menu));
+        else
+            memcpy(&pm->field_144_active_menu, &sPM_Page_Main_5465B0, sizeof(pm->field_144_active_menu));
+    }
+
+private:
+    std::vector<ArchipelagoPauseMenuItem>* entries;
+    s32 index = 0;
+    s32 scrollDownIndex = 0;
+    s32 maxScrollDown = 5;
+    std::string title;
+    std::vector<PauseMenuPageEntry> compiledEntries;
+    PauseMenu::PauseMenuPage mMenuPage;
+};
+
+void PauseMenu::ArchipelagoPauseMenuUpdate()
+{
+    #if ARCHIPELAGO_CLIENT
+    if (archipelagoMenuStack.size() > 0)
+        archipelagoMenuStack[archipelagoMenuStack.size() - 1]->Update(this);
+    #endif
+}
+
+std::vector<ArchipelagoPauseMenuItem> archipelagoMenuItems({
+    {"Level Select", [](ArchipelagoPauseMenu*)
+    { 
+        LOG_INFO("Archipelago menu activated");
+    }},
+});
+ArchipelagoPauseMenu archipelagoMenu(&archipelagoMenuItems, "Archipelago");
+
+#endif
 
 #if DEVELOPER_MODE
 // CUSTOM PAUSE MENU
@@ -1079,8 +1256,12 @@ void PauseMenu::Page_Main_Update_4903E0()
                 break;
 
             case MainPages::ePage_Status_3:
+#if ARCHIPELAGO_CLIENT
+                archipelagoMenu.Activate();
+#else
                 field_136_unused = 3;
                 field_144_active_menu = sPM_Page_Status_5465F8;
+#endif
                 break;
 
             case MainPages::ePage_Save_4:

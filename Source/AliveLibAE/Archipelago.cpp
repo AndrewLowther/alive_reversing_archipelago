@@ -42,6 +42,21 @@ namespace {
 
 namespace Archipelago {
 
+    std::vector<std::string> ReadEventLog()
+    {
+        std::vector<std::string> events;
+        if (FILE* file = std::fopen(kEventLogFile, "r"))
+        {
+            char line[256];
+            while (std::fgets(line, sizeof(line), file))
+            {
+                events.push_back(std::string(line));
+            }
+            std::fclose(file);
+        }
+        return events;
+    }
+
     void WriteEventLog(const char* event)
     {
         if (FILE* file = std::fopen(kEventLogFile, "ab"))
@@ -68,7 +83,8 @@ namespace Archipelago {
             {
                 std::string name = line;
                 const auto first = name.find_first_not_of(" \t\r\n");
-                if (first == std::string::npos) {
+                if (first == std::string::npos)
+                {
                     continue;
                 }
                 // Check for a mudokons_required line, it will have an =
@@ -157,7 +173,8 @@ namespace Archipelago {
             frameCount = 0;
         }
 
-        if (dead && !sAbeWasDead && InGameplay()) {
+        if (dead && !sAbeWasDead && InGameplay())
+        {
             char buffer[160] = {};
 
             std::snprintf(
@@ -168,6 +185,33 @@ namespace Archipelago {
             WriteEventLog(buffer);
         }
         sAbeWasDead = dead;
+    }
+
+    void OnScreenChanged(LevelIds level, s16 path, s16 camera)
+    {
+        // Don't track either an empty level, or menu selections
+        static LevelIds sLast = LevelIds::eNone;
+        if (level == sLast)
+        {
+            return;
+        }
+
+        sLast = LevelIds::eMenu_0;
+        if (level == sLast)
+        {
+            return;
+        }
+
+        char buffer[160] = {};
+
+        std::snprintf(
+            buffer,
+            sizeof(buffer),
+            "{\"event\": \"screen_changed\", \"level\": %u, \"path\": %d, \"camera\": %d}",
+            static_cast<int>(level), path, camera
+        );
+
+        WriteEventLog(buffer);
     }
 
     void OnMudokonRescued(LevelIds level, s16 path, s8 zulag, s16 total, s32 id)
@@ -220,6 +264,28 @@ namespace Archipelago {
     bool FinalDoorOpen()
     {
         return sMudokonsRequired <= 0 || ItemCount("Mudokon") >= sMudokonsRequired;
+    }
+
+    std::set<std::pair<int, int>> CollectOpenLevelsAndPaths()
+    {
+        std::set<std::pair<int, int>> open;
+        for (const auto& event : ReadEventLog())
+        {
+            if (event.find("\"event\": \"screen_changed\"") == std::string::npos)
+            {
+                continue;
+            }
+            const size_t levelPos = event.find("\"level\": ");
+            const size_t pathPos = event.find("\"path\": ");
+            if (levelPos == std::string::npos || pathPos == std::string::npos)
+            {
+                continue;
+            }
+            const int level = static_cast<int>(std::strtol(event.c_str() + levelPos + 9, nullptr, 10));
+            const int path = static_cast<int>(std::strtol(event.c_str() + pathPos + 8, nullptr, 10));
+            open.insert({level, path});
+        }
+        return open;
     }
 
 }

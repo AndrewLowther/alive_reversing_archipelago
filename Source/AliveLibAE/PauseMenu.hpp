@@ -88,6 +88,9 @@ public:
     using t_PmPage_Update = decltype(&PauseMenu::Page_Main_Update_4903E0);
     using t_PmPage_Render = decltype(&PauseMenu::Page_Base_Render_490A50);
 
+    // ARCHIPELAGO CLIENT STUFF
+    void ArchipelagoPauseMenuUpdate();
+
     // DEVELOPER MODE STUFF
     void CustomPauseMenuUpdate();
     ///////////////////////
