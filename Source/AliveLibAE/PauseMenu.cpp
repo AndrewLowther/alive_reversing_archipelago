@@ -570,6 +570,8 @@ public:
     {
         entries = items;
         title = std::string(titleStr);
+        // Set a safe amount of memory to hold for the compiled entries
+        compiledEntries.reserve(16);
         CompileEntries();
     }
 
@@ -665,7 +667,7 @@ public:
         {
             (*entries)[index].callback(this);
             SFX_Play_46FA90(SoundEffect::IngameTransition_84, 90);
-            CompileEntries();
+            return;
         }
 
         pm->field_144_active_menu.field_C_selected_index = static_cast<s16>(index - scrollDownIndex);
@@ -678,9 +680,18 @@ public:
         SetLastPageStack(pPauseMenu_5C9300);
     }
 
+    void Reset()
+    {
+        index = 0;
+        scrollDownIndex = 0;
+    }
+
     void GoBack(PauseMenu* pm)
     {
-        archipelagoMenuStack.pop_back();
+        if (!archipelagoMenuStack.empty())
+        {
+            archipelagoMenuStack.pop_back();
+        }
         SetLastPageStack(pm);
     }
 
@@ -704,17 +715,66 @@ private:
 
 void PauseMenu::ArchipelagoPauseMenuUpdate()
 {
-    #if ARCHIPELAGO_CLIENT
     if (archipelagoMenuStack.size() > 0)
         archipelagoMenuStack[archipelagoMenuStack.size() - 1]->Update(this);
-    #endif
+}
+
+static std::vector<std::string> sLabels;
+std::vector<ArchipelagoPauseMenuItem> archipelagoLevelSelectMenuItems;
+ArchipelagoPauseMenu archipelagoLevelSelectMenu(&archipelagoLevelSelectMenuItems, "Level Select");
+
+void RebuildArchipelagoLevelSelectMenuItems()
+{
+    archipelagoLevelSelectMenuItems.clear();
+    sLabels.clear();
+    sLabels.reserve(Archipelago::VisitedLevels().size());
+
+    // Filter out menu and credits screens (should be doing this anyway
+    // but a little redundancy never hurt), they occupy the last 2 spots in 
+    // gPerLvlData_561700
+    for (const auto& entry : Archipelago::VisitedLevels())
+    {
+        const Archipelago::VisitedLevel visit = entry.second;
+
+        const char_type* label = "Unknown";
+        for (const PerLvlData& row : gPerLvlData_561700)
+        {
+            if (static_cast<int>(row.field_4_level) == visit.level)
+            {
+                sLabels.push_back(std::string(row.field_0_display_name) + " - Path: " + std::to_string(visit.path));
+                label = sLabels.back().c_str();
+                break;
+            }
+        }
+
+        archipelagoLevelSelectMenuItems.push_back({label, [visit](ArchipelagoPauseMenu*) {
+            archipelagoMenuStack.clear();
+            pPauseMenu_5C9300->ArchipelagoRestartAt(visit);
+        }});
+    }
+
+    if (archipelagoLevelSelectMenuItems.empty())
+    {
+        archipelagoLevelSelectMenuItems.push_back({
+            "Play the game a little first.",
+            [](ArchipelagoPauseMenu*) {}
+        });
+    }
+
+    archipelagoLevelSelectMenuItems.push_back({"Back", [](ArchipelagoPauseMenu* menu) { menu->GoBack(pPauseMenu_5C9300); }});
 }
 
 std::vector<ArchipelagoPauseMenuItem> archipelagoMenuItems({
-    {"Level Select", [](ArchipelagoPauseMenu*)
-    { 
-        LOG_INFO("Archipelago menu activated");
-    }},
+    {
+        "Level Select", 
+        [](ArchipelagoPauseMenu*)
+        {
+            RebuildArchipelagoLevelSelectMenuItems();
+            archipelagoLevelSelectMenu.Reset();
+            archipelagoLevelSelectMenu.Activate();
+        }
+    },
+    {"Back", [](ArchipelagoPauseMenu* menu) { menu->GoBack(pPauseMenu_5C9300); }}
 });
 ArchipelagoPauseMenu archipelagoMenu(&archipelagoMenuItems, "Archipelago");
 
@@ -1156,6 +1216,79 @@ void PauseMenu::Page_Base_Render_490A50(PrimHeader** ot, PauseMenu::PauseMenuPag
         e = &mp->field_8_menu_items[++i];
     }
 }
+
+#if ARCHIPELAGO_CLIENT
+void PauseMenu::ArchipelagoRestartPath()
+{
+    RestartPath();
+}
+
+void PauseMenu::ArchipelagoRestartAt(const Archipelago::VisitedLevel& visit)
+{
+    Quicksave_SaveWorldInfo_4C9310(&sActiveQuicksaveData_BAF7F8.field_244_restart_path_world_info);
+    Quicksave_WorldInfo& world = sActiveQuicksaveData_BAF7F8.field_244_restart_path_world_info;
+
+    world.field_4_level = static_cast<LevelIds>(visit.level);
+    world.field_6_path = static_cast<s16>(visit.path);
+    world.field_8_cam = static_cast<s16>(visit.camera);
+    world.field_10_controlled_scale = visit.fullScale ? 1 : 0;
+
+    Abe_SaveState state = {};
+    sActiveHero_5C1B68->VGetSaveState(reinterpret_cast<u8*>(&state));
+
+    state.field_4_xpos = FP_FromInteger(visit.x);
+    state.field_8_ypos = FP_FromInteger(visit.y);
+    state.field_14_path_number = static_cast<u16>(visit.path);
+    state.field_16_lvl_number = static_cast<LevelIds>(visit.level);
+    state.field_18_sprite_scale = visit.fullScale ? FP_FromDouble(1.0) : FP_FromDouble(0.5);
+    state.field_1C_scale = visit.fullScale ? 1 : 0;
+
+    state.current_motion = static_cast<u16>(eAbeMotions::Motion_3_Fall_459B60);
+    state.next_motion = state.current_motion;
+    state.last_line_ypos = static_cast<u16>(visit.y);
+    state.field_3a_collision_line_id = -1;
+    state.field_D4_flags.Set(Abe_SaveState::eD4_Bit6_land_softly);
+
+    state.bAnimRender = 1;
+    state.bDrawable = 1;
+    state.field_42_bInvisible = 0;
+
+    const u32 none = static_cast<u32>(-1);
+    state.platform_obj_id = none;
+    state.fade_obj_id = none;
+    state.circular_fade_id = none;
+    state.orb_whirl_wind_id = none;
+    state.possesed_object_id = none;
+    state.throwabe_obj_id = none;
+    state.pull_ring_rope_id = none;
+    state.slappable_or_pickup_id = none;
+    state.wheel_id = none;
+    state.bird_portal_id = none;
+    state.to_level = static_cast<LevelIds>(visit.level);
+    state.to_path = static_cast<u16>(visit.path);
+    state.to_camera = static_cast<u16>(visit.camera);
+    state.door_id = 0;
+    state.field_CC_portal_sub_state = 0;
+
+    state.field_D4_flags.Clear(Abe_SaveState::eD4_eBit14_is_mudanchee_vault_ender);
+    state.field_D4_flags.Clear(Abe_SaveState::eD4_eBit15_is_mudomo_vault_ender);
+
+    if (static_cast<int>(visit.level) == static_cast<int>(LevelIds::eMudancheeVault_Ender_7))
+    {
+        state.field_D4_flags.Set(Abe_SaveState::eD4_eBit14_is_mudanchee_vault_ender);
+    }
+    else if (static_cast<int>(visit.level) == static_cast<int>(LevelIds::eMudomoVault_Ender_11))
+    {
+        state.field_D4_flags.Set(Abe_SaveState::eD4_eBit15_is_mudomo_vault_ender);
+    }
+
+    memcpy(sActiveQuicksaveData_BAF7F8.field_284_restart_path_abe_state, &state, sizeof(state));
+
+    memset(&sActiveQuicksaveData_BAF7F8.field_35C_restart_path_switch_states, 0, sizeof(SwitchStates));
+
+    RestartPath();
+}
+#endif
 
 void PauseMenu::RestartPath()
 {

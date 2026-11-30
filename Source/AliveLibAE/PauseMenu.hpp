@@ -20,6 +20,10 @@
 #include "BaseAnimatedWithPhysicsGameObject.hpp"
 #include "Layer.hpp"
 
+#if ARCHIPELAGO_CLIENT
+#include "Archipelago.hpp"
+#endif
+
 void PauseMenu_ForceLink();
 
 
@@ -109,6 +113,12 @@ public:
         s8 field_13_padding;
     };
     ALIVE_ASSERT_SIZEOF(PauseMenu::PauseMenuPage, 0x14);
+
+    #if ARCHIPELAGO_CLIENT
+    void ArchipelagoRestartPath();
+
+    void ArchipelagoRestartAt(const Archipelago::VisitedLevel& visit);
+    #endif
 
 private:
     void RestartPath();

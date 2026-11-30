@@ -790,7 +790,7 @@ void Map::GoTo_Camera_481890()
     field_4_current_camera = field_E_camera;
 
     #if ARCHIPELAGO_CLIENT
-    Archipelago::OnScreenChanged(field_A_level, field_C_path, field_E_camera);
+    Archipelago::OnScreenChanged(field_A_level, field_C_path);
     #endif
 
     const PathBlyRec* pPathRec_1 = Path_Get_Bly_Record_460F30(field_A_level, field_C_path);
