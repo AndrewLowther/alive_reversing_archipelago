@@ -3,6 +3,10 @@
 #include "Abe.hpp"
 #include "PathData.hpp"
 #include "BaseBomb.hpp"
+#include "Map.hpp"
+#include "PauseMenu.hpp"
+#include "DebugHelpers.hpp"
+#include "QuikSave.hpp"
 #include "stdlib.hpp"
 
 #include <cstdio>
@@ -14,16 +18,33 @@
 #if ARCHIPELAGO_CLIENT
 
 namespace {
+
     const char* kEventLogFile = "archipelago_events.jsonl";
     const char* kUnlocksFile = "archipelago_unlocks.txt";
     const char* kEventsFile = "archipelago_events.txt";
+    const char* kVisitedFile = "archipelago_visited.txt";
 
     std::map<std::string, int> unlocks;
+    std::map<int, Archipelago::VisitedLevel> sVisited;
     int frameCount = 0;
     int sMudokonsRequired = 0;
     bool sAbeWasDead = false;
     std::time_t lastDeathTime = 0;
     static long long sLastKillHandled = 0;
+
+    // Level select specific variables
+    bool sVisitedLoaded = false;
+
+    bool sPending = false;
+    LevelIds sPendingLevel = LevelIds::eNone;
+    s16 sPendingPath = 0;
+    s16 sLastPath = 0;
+    u32 sPendingSinceFrame = 0;
+
+    int VisitKey(int level, int path)
+    {
+        return (level << 8) | path;
+    }
 
     bool AbeIsDead()
     {
@@ -38,9 +59,61 @@ namespace {
             && level != LevelIds::eCredits_16
             && level != LevelIds::eNone;
     }
+
+    bool AbeIsStandingStill()
+    {
+        return sActiveHero_5C1B68
+            && sActiveHero_5C1B68->field_106_current_motion == eAbeMotions::Motion_0_Idle_44EEB0
+            && sActiveHero_5C1B68->field_100_pCollisionLine != nullptr;
+    }
+
+    void LoadVisited()
+    {
+        if (sVisitedLoaded) { return; }
+        sVisitedLoaded = true;
+        if (FILE* file = std::fopen(kVisitedFile, "r"))
+        {
+            char line[128];
+            while (std::fgets(line, sizeof(line), file))
+            {
+                Archipelago::VisitedLevel v = {};
+                int full = 1;
+                if (std::sscanf(line, "%d %d %d %d %d %d", &v.level, &v.path, &v.camera, &v.x, &v.y, &full) == 6)
+                {
+                    v.fullScale = full != 0;
+                    sVisited[VisitKey(v.level, v.path)] = v;
+                }
+            }
+            std::fclose(file);
+        }
+    }
+
+    void SaveVisitedLine(const Archipelago::VisitedLevel& v)
+    {
+        if (FILE* file = std::fopen(kVisitedFile, "ab"))
+        {
+            std::fprintf(file, "%d %d %d %d %d %d\n", v.level, v.path, v.camera, v.x, v.y, v.fullScale ? 1 : 0);
+            std::fclose(file);
+        }
+    }
 }
 
 namespace Archipelago {
+
+    std::vector<std::string> ReadEventLog()
+    {
+        std::vector<std::string> events;
+        if (FILE* file = std::fopen(kEventLogFile, "r"))
+        {
+            char line[256];
+            while (std::fgets(line, sizeof(line), file))
+            {
+                events.push_back(std::string(line));
+            }
+            std::fclose(file);
+        }
+        return events;
+    }
 
     void WriteEventLog(const char* event)
     {
@@ -68,7 +141,8 @@ namespace Archipelago {
             {
                 std::string name = line;
                 const auto first = name.find_first_not_of(" \t\r\n");
-                if (first == std::string::npos) {
+                if (first == std::string::npos)
+                {
                     continue;
                 }
                 // Check for a mudokons_required line, it will have an =
@@ -157,7 +231,8 @@ namespace Archipelago {
             frameCount = 0;
         }
 
-        if (dead && !sAbeWasDead && InGameplay()) {
+        if (dead && !sAbeWasDead && InGameplay())
+        {
             char buffer[160] = {};
 
             std::snprintf(
@@ -168,6 +243,58 @@ namespace Archipelago {
             WriteEventLog(buffer);
         }
         sAbeWasDead = dead;
+
+        // Record Abe's x,y position for reloading later
+        // need to also consider the file when someone starts a new
+        // seed
+        if (sPending)
+            {
+                const bool stillThere = static_cast<int>(gMap_5C3030.field_0_current_level) == static_cast<int>(sPendingLevel)
+                     && gMap_5C3030.field_2_current_path == sPendingPath;
+                if (!stillThere || sGnFrame_5C1B84 - sPendingSinceFrame > 900)
+                {
+                    sPending = false;
+                }
+                else if (InGameplay() && AbeIsStandingStill())
+                {
+                    Archipelago::VisitedLevel v = {};
+                    v.level = static_cast<int>(sPendingLevel);
+                    v.path = sPendingPath;
+                    v.camera = gMap_5C3030.field_4_current_camera;
+                    v.x = FP_GetExponent(sActiveHero_5C1B68->field_B8_xpos);
+                    v.y = FP_GetExponent(sActiveHero_5C1B68->field_BC_ypos);
+                    v.fullScale = sActiveHero_5C1B68->field_CC_sprite_scale == FP_FromDouble(1.0);
+                    sVisited[VisitKey(v.level, v.path)] = v;
+                    SaveVisitedLine(v);
+                    sPending = false;
+                }
+            }
+    }
+
+    void OnScreenChanged(LevelIds level, s16 path)
+    {
+        static LevelIds sLastLevel = LevelIds::eNone;
+        if (level == sLastLevel && path == sLastPath)
+        {
+            return;
+        }
+        sLastLevel = level;
+        sLastPath = path;
+
+        sPending = false;
+        if (level == LevelIds::eMenu_0 || level == LevelIds::eCredits_16 || level == LevelIds::eNone)
+        {
+            return;
+        }
+
+        LoadVisited();
+        if (sVisited.count(VisitKey(static_cast<int>(level), path)) == 0)
+        {
+            sPending = true;
+            sPendingLevel = level;
+            sPendingPath = path;
+            sPendingSinceFrame = sGnFrame_5C1B84;
+        }
     }
 
     void OnMudokonRescued(LevelIds level, s16 path, s8 zulag, s16 total, s32 id)
@@ -220,6 +347,12 @@ namespace Archipelago {
     bool FinalDoorOpen()
     {
         return sMudokonsRequired <= 0 || ItemCount("Mudokon") >= sMudokonsRequired;
+    }
+
+    const std::map<int, VisitedLevel>& VisitedLevels()
+    {
+        LoadVisited();
+        return sVisited;
     }
 
 }

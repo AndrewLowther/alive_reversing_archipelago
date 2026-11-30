@@ -19,6 +19,10 @@
 #include "PathDataExtensions.hpp"
 #include "GameAutoPlayer.hpp"
 
+#if ARCHIPELAGO_CLIENT
+#include "Archipelago.hpp"
+#endif
+
 ALIVE_VAR(1, 0x5ca4d8, s8, sQuicksave_SaveNextFrame_5CA4D8, 0);
 ALIVE_VAR(1, 0x5ca4d9, s8, sQuicksave_LoadNextFrame_5CA4D9, 0);
 
@@ -59,7 +63,12 @@ PauseMenuPageEntry PauseMenu__PageEntryList_Main_55E1C8[11] = {
 #else
     {2, 184, 92, 0, "controls", 128u, 16u, 255u, 1u},
 #endif
+#if ARCHIPELAGO_CLIENT
+    // Add level select entry
+    {2, 184, 114, 0, "archipelago", 128u, 16u, 255u, 1u},
+#else
     {2, 184, 114, 0, "status", 128u, 16u, 255u, 1u},
+#endif
     {2, 184, 136, 0, "save", 128u, 16u, 255u, 1u},
     {2, 184, 158, 0, "load", 128u, 16u, 255u, 1u},
     {2, 184, 180, 0, "restart path", 128u, 16u, 255u, 1u},
@@ -543,6 +552,234 @@ EXPORT void PauseMenu::Remove_At_Credits_Screen_490D30()
     }
 }
 
+#if ARCHIPELAGO_CLIENT
+// CUSTOM PAUSE MENU FOR ARCHIPELAGO
+class ArchipelagoPauseMenu;
+struct ArchipelagoPauseMenuItem final
+{
+    const char_type* text;
+    std::function<void(ArchipelagoPauseMenu*)> callback;
+};
+
+std::vector<ArchipelagoPauseMenu*> archipelagoMenuStack;
+
+class ArchipelagoPauseMenu
+{
+public:
+    ArchipelagoPauseMenu(std::vector<ArchipelagoPauseMenuItem>* items, const char_type* titleStr)
+    {
+        entries = items;
+        title = std::string(titleStr);
+        // Set a safe amount of memory to hold for the compiled entries
+        compiledEntries.reserve(16);
+        CompileEntries();
+    }
+
+    virtual ~ArchipelagoPauseMenu() { }
+
+    virtual void CompileEntries()
+    {
+        compiledEntries.clear();
+
+        if (index > maxScrollDown)
+        {
+            scrollDownIndex = index - maxScrollDown;
+        }
+        else
+        {
+            scrollDownIndex = 0;
+        }
+
+        s32 o = 0;
+        s32 size = 0;
+        if (entries != nullptr)
+        {
+            size = static_cast<s32>(entries->size());
+            for (s32 i = scrollDownIndex; i < std::min(size, scrollDownIndex + 7); i++)
+            {
+                const auto item = (*entries)[i];
+                compiledEntries.push_back({0, 184, (s16)(57 + (22 * o)), 0, item.text, 0x80, 0x10, 0xFF, Centre});
+                o++;
+            }
+        }
+        compiledEntries.push_back({0, 184, 16, 0, title.c_str(), 127, 127, 127, Centre});
+        if (size > 7 && index < size - 2)
+        {
+            compiledEntries.push_back({0, 184, 210, 0, kDown, 127, 127, 127, Centre});
+        }
+        if (index > 5)
+        {
+            compiledEntries.push_back({0, 184, 42, 0, kUp, 127, 127, 127, Centre});
+        }
+        compiledEntries.push_back({0, 0, 0, 0, nullptr, 0, 0, 0, 0});
+        mMenuPage.field_0_fn_update = &PauseMenu::ArchipelagoPauseMenuUpdate;
+        mMenuPage.field_4_fn_render = &PauseMenu::Page_Base_Render_490A50;
+        mMenuPage.field_C_selected_index = 0;
+        mMenuPage.field_8_menu_items = compiledEntries.data();
+        mMenuPage.field_E_background_r = 127;
+        mMenuPage.field_F_background_g = 127;
+        mMenuPage.field_10_background_b = 127;
+    }
+
+    void SetText(char_type* text)
+    {
+        (*entries)[index].text = text;
+        compiledEntries[index].field_8_text = text;
+    }
+
+    void ClosePauseMenu()
+    {
+        pPauseMenu_5C9300->word12C_flags &= ~1;
+        SFX_Play_46FBA0(SoundEffect::PossessEffect_17, 40, 2400);
+        GetSoundAPI().SND_Restart();
+        archipelagoMenuStack.clear();
+    }
+
+    void Update(PauseMenu* pm)
+    {
+        auto input = sInputObject_5BD4E0.field_0_pads[sCurrentControllerIndex_5C1BBE].field_C_held;
+        if (input & InputCommands::Enum::eDown)
+        {
+            if (++index >= static_cast<s32>(entries->size()))
+            {
+                index = 0;
+            }
+            SFX_Play_46FBA0(SoundEffect::MenuNavigation_52, 45, 400);
+
+            CompileEntries();
+        }
+        else if (input & InputCommands::Enum::eUp)
+        {
+            if (--index < 0)
+            {
+                index = static_cast<s32>(entries->size()) - 1;
+            }
+            SFX_Play_46FBA0(SoundEffect::MenuNavigation_52, 45, 400);
+
+            CompileEntries();
+        }
+        else if (input & InputCommands::Enum::eBack)
+        {
+            SFX_Play_46FBA0(SoundEffect::PossessEffect_17, 40, 2400);
+            GoBack(pm);
+        }
+        else if (input & InputCommands::Enum::eUnPause_OrConfirm)
+        {
+            (*entries)[index].callback(this);
+            SFX_Play_46FA90(SoundEffect::IngameTransition_84, 90);
+            return;
+        }
+
+        pm->field_144_active_menu.field_C_selected_index = static_cast<s16>(index - scrollDownIndex);
+    }
+
+    void Activate()
+    {
+        CompileEntries();
+        archipelagoMenuStack.push_back(this);
+        SetLastPageStack(pPauseMenu_5C9300);
+    }
+
+    void Reset()
+    {
+        index = 0;
+        scrollDownIndex = 0;
+    }
+
+    void GoBack(PauseMenu* pm)
+    {
+        if (!archipelagoMenuStack.empty())
+        {
+            archipelagoMenuStack.pop_back();
+        }
+        SetLastPageStack(pm);
+    }
+
+    void SetLastPageStack(PauseMenu* pm)
+    {
+        if (archipelagoMenuStack.size() > 0)
+            memcpy(&pm->field_144_active_menu, &archipelagoMenuStack[archipelagoMenuStack.size() - 1]->mMenuPage, sizeof(pm->field_144_active_menu));
+        else
+            memcpy(&pm->field_144_active_menu, &sPM_Page_Main_5465B0, sizeof(pm->field_144_active_menu));
+    }
+
+private:
+    std::vector<ArchipelagoPauseMenuItem>* entries;
+    s32 index = 0;
+    s32 scrollDownIndex = 0;
+    s32 maxScrollDown = 5;
+    std::string title;
+    std::vector<PauseMenuPageEntry> compiledEntries;
+    PauseMenu::PauseMenuPage mMenuPage;
+};
+
+void PauseMenu::ArchipelagoPauseMenuUpdate()
+{
+    if (archipelagoMenuStack.size() > 0)
+        archipelagoMenuStack[archipelagoMenuStack.size() - 1]->Update(this);
+}
+
+static std::vector<std::string> sLabels;
+std::vector<ArchipelagoPauseMenuItem> archipelagoLevelSelectMenuItems;
+ArchipelagoPauseMenu archipelagoLevelSelectMenu(&archipelagoLevelSelectMenuItems, "Level Select");
+
+void RebuildArchipelagoLevelSelectMenuItems()
+{
+    archipelagoLevelSelectMenuItems.clear();
+    sLabels.clear();
+    sLabels.reserve(Archipelago::VisitedLevels().size());
+
+    // Filter out menu and credits screens (should be doing this anyway
+    // but a little redundancy never hurt), they occupy the last 2 spots in 
+    // gPerLvlData_561700
+    for (const auto& entry : Archipelago::VisitedLevels())
+    {
+        const Archipelago::VisitedLevel visit = entry.second;
+
+        const char_type* label = "Unknown";
+        for (const PerLvlData& row : gPerLvlData_561700)
+        {
+            if (static_cast<int>(row.field_4_level) == visit.level)
+            {
+                sLabels.push_back(std::string(row.field_0_display_name) + " - Path: " + std::to_string(visit.path));
+                label = sLabels.back().c_str();
+                break;
+            }
+        }
+
+        archipelagoLevelSelectMenuItems.push_back({label, [visit](ArchipelagoPauseMenu*) {
+            archipelagoMenuStack.clear();
+            pPauseMenu_5C9300->ArchipelagoRestartAt(visit);
+        }});
+    }
+
+    if (archipelagoLevelSelectMenuItems.empty())
+    {
+        archipelagoLevelSelectMenuItems.push_back({
+            "Play the game a little first.",
+            [](ArchipelagoPauseMenu*) {}
+        });
+    }
+
+    archipelagoLevelSelectMenuItems.push_back({"Back", [](ArchipelagoPauseMenu* menu) { menu->GoBack(pPauseMenu_5C9300); }});
+}
+
+std::vector<ArchipelagoPauseMenuItem> archipelagoMenuItems({
+    {
+        "Level Select", 
+        [](ArchipelagoPauseMenu*)
+        {
+            RebuildArchipelagoLevelSelectMenuItems();
+            archipelagoLevelSelectMenu.Reset();
+            archipelagoLevelSelectMenu.Activate();
+        }
+    },
+    {"Back", [](ArchipelagoPauseMenu* menu) { menu->GoBack(pPauseMenu_5C9300); }}
+});
+ArchipelagoPauseMenu archipelagoMenu(&archipelagoMenuItems, "Archipelago");
+
+#endif
+
 #if DEVELOPER_MODE
 // CUSTOM PAUSE MENU
 
@@ -980,6 +1217,79 @@ void PauseMenu::Page_Base_Render_490A50(PrimHeader** ot, PauseMenu::PauseMenuPag
     }
 }
 
+#if ARCHIPELAGO_CLIENT
+void PauseMenu::ArchipelagoRestartPath()
+{
+    RestartPath();
+}
+
+void PauseMenu::ArchipelagoRestartAt(const Archipelago::VisitedLevel& visit)
+{
+    Quicksave_SaveWorldInfo_4C9310(&sActiveQuicksaveData_BAF7F8.field_244_restart_path_world_info);
+    Quicksave_WorldInfo& world = sActiveQuicksaveData_BAF7F8.field_244_restart_path_world_info;
+
+    world.field_4_level = static_cast<LevelIds>(visit.level);
+    world.field_6_path = static_cast<s16>(visit.path);
+    world.field_8_cam = static_cast<s16>(visit.camera);
+    world.field_10_controlled_scale = visit.fullScale ? 1 : 0;
+
+    Abe_SaveState state = {};
+    sActiveHero_5C1B68->VGetSaveState(reinterpret_cast<u8*>(&state));
+
+    state.field_4_xpos = FP_FromInteger(visit.x);
+    state.field_8_ypos = FP_FromInteger(visit.y);
+    state.field_14_path_number = static_cast<u16>(visit.path);
+    state.field_16_lvl_number = static_cast<LevelIds>(visit.level);
+    state.field_18_sprite_scale = visit.fullScale ? FP_FromDouble(1.0) : FP_FromDouble(0.5);
+    state.field_1C_scale = visit.fullScale ? 1 : 0;
+
+    state.current_motion = static_cast<u16>(eAbeMotions::Motion_3_Fall_459B60);
+    state.next_motion = state.current_motion;
+    state.last_line_ypos = static_cast<u16>(visit.y);
+    state.field_3a_collision_line_id = -1;
+    state.field_D4_flags.Set(Abe_SaveState::eD4_Bit6_land_softly);
+
+    state.bAnimRender = 1;
+    state.bDrawable = 1;
+    state.field_42_bInvisible = 0;
+
+    const u32 none = static_cast<u32>(-1);
+    state.platform_obj_id = none;
+    state.fade_obj_id = none;
+    state.circular_fade_id = none;
+    state.orb_whirl_wind_id = none;
+    state.possesed_object_id = none;
+    state.throwabe_obj_id = none;
+    state.pull_ring_rope_id = none;
+    state.slappable_or_pickup_id = none;
+    state.wheel_id = none;
+    state.bird_portal_id = none;
+    state.to_level = static_cast<LevelIds>(visit.level);
+    state.to_path = static_cast<u16>(visit.path);
+    state.to_camera = static_cast<u16>(visit.camera);
+    state.door_id = 0;
+    state.field_CC_portal_sub_state = 0;
+
+    state.field_D4_flags.Clear(Abe_SaveState::eD4_eBit14_is_mudanchee_vault_ender);
+    state.field_D4_flags.Clear(Abe_SaveState::eD4_eBit15_is_mudomo_vault_ender);
+
+    if (static_cast<int>(visit.level) == static_cast<int>(LevelIds::eMudancheeVault_Ender_7))
+    {
+        state.field_D4_flags.Set(Abe_SaveState::eD4_eBit14_is_mudanchee_vault_ender);
+    }
+    else if (static_cast<int>(visit.level) == static_cast<int>(LevelIds::eMudomoVault_Ender_11))
+    {
+        state.field_D4_flags.Set(Abe_SaveState::eD4_eBit15_is_mudomo_vault_ender);
+    }
+
+    memcpy(sActiveQuicksaveData_BAF7F8.field_284_restart_path_abe_state, &state, sizeof(state));
+
+    memset(&sActiveQuicksaveData_BAF7F8.field_35C_restart_path_switch_states, 0, sizeof(SwitchStates));
+
+    RestartPath();
+}
+#endif
+
 void PauseMenu::RestartPath()
 {
     DestroyObjects_4A1F20();
@@ -1079,8 +1389,12 @@ void PauseMenu::Page_Main_Update_4903E0()
                 break;
 
             case MainPages::ePage_Status_3:
+#if ARCHIPELAGO_CLIENT
+                archipelagoMenu.Activate();
+#else
                 field_136_unused = 3;
                 field_144_active_menu = sPM_Page_Status_5465F8;
+#endif
                 break;
 
             case MainPages::ePage_Save_4:

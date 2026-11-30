@@ -20,6 +20,10 @@
 #include "BaseAnimatedWithPhysicsGameObject.hpp"
 #include "Layer.hpp"
 
+#if ARCHIPELAGO_CLIENT
+#include "Archipelago.hpp"
+#endif
+
 void PauseMenu_ForceLink();
 
 
@@ -88,6 +92,9 @@ public:
     using t_PmPage_Update = decltype(&PauseMenu::Page_Main_Update_4903E0);
     using t_PmPage_Render = decltype(&PauseMenu::Page_Base_Render_490A50);
 
+    // ARCHIPELAGO CLIENT STUFF
+    void ArchipelagoPauseMenuUpdate();
+
     // DEVELOPER MODE STUFF
     void CustomPauseMenuUpdate();
     ///////////////////////
@@ -106,6 +113,12 @@ public:
         s8 field_13_padding;
     };
     ALIVE_ASSERT_SIZEOF(PauseMenu::PauseMenuPage, 0x14);
+
+    #if ARCHIPELAGO_CLIENT
+    void ArchipelagoRestartPath();
+
+    void ArchipelagoRestartAt(const Archipelago::VisitedLevel& visit);
+    #endif
 
 private:
     void RestartPath();

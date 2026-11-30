@@ -27,6 +27,10 @@
 #include "Sys.hpp"
 #include <assert.h>
 
+#if ARCHIPELAGO_CLIENT
+#include "Archipelago.hpp"
+#endif
+
 void Map_ForceLink()
 { }
 
@@ -784,6 +788,10 @@ void Map::GoTo_Camera_481890()
     field_2_current_path = field_C_path;
     field_0_current_level = field_A_level;
     field_4_current_camera = field_E_camera;
+
+    #if ARCHIPELAGO_CLIENT
+    Archipelago::OnScreenChanged(field_A_level, field_C_path);
+    #endif
 
     const PathBlyRec* pPathRec_1 = Path_Get_Bly_Record_460F30(field_A_level, field_C_path);
     field_D4_ptr = pPathRec_1->field_4_pPathData;
