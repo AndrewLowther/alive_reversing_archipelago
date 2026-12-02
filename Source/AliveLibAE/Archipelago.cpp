@@ -7,6 +7,7 @@
 #include "PauseMenu.hpp"
 #include "DebugHelpers.hpp"
 #include "QuikSave.hpp"
+#include "PsxDisplay.hpp"
 #include "stdlib.hpp"
 
 #include <cstdio>
@@ -18,6 +19,15 @@
 #if ARCHIPELAGO_CLIENT
 
 namespace {
+
+    // Use the debug message to display when keys are needed etc
+    struct Message {
+        std::string mText; u32 mExpiresAtFrame;
+    };
+    std::vector<Message> sMessages;
+    constexpr u32 kMessageFrames = 150;
+    constexpr size_t kMaxMessages = 4;
+    constexpr size_t kMaxMessageLength = 70;
 
     struct GatewayDoor {
         LevelIds level;
@@ -123,6 +133,49 @@ namespace {
         {
             std::fprintf(file, "%d %d %d %d %d %d\n", v.level, v.path, v.camera, v.x, v.y, v.fullScale ? 1 : 0);
             std::fclose(file);
+        }
+    }
+
+    void AddMessage(std::string text)
+    {
+        if (text.size() > kMaxMessageLength)
+        {
+            text.resize(kMaxMessageLength);
+        }
+        for (Message& m : sMessages)
+        {
+            if (m.mText == text)
+            {
+                m.mExpiresAtFrame = sGnFrame_5C1B84 + kMessageFrames;
+                return;
+            }
+        }
+        sMessages.push_back({
+            std::move(text),
+            sGnFrame_5C1B84 + kMessageFrames
+        });
+        if (sMessages.size() > kMaxMessages)
+        {
+            sMessages.erase(sMessages.begin());
+        }
+    }
+
+    void DrawMessages()
+    {
+        // Remove old messages at their expire frame
+        sMessages.erase(
+            std::remove_if(
+                sMessages.begin(), 
+                sMessages.end(),
+                [](const Message& m) {
+                    return sGnFrame_5C1B84 > m.mExpiresAtFrame;
+                }
+            ),
+            sMessages.end()
+        );
+        for (const Message& m : sMessages)
+        {
+            DebugFont_Printf_4F8B60(0, "%s\n", m.mText.c_str());
         }
     }
 }
@@ -251,6 +304,9 @@ namespace Archipelago {
 
         // Check to see if Abe is dead
         const bool dead = AbeIsDead();
+
+        // Draw any Archi messages on screen
+        DrawMessages();
 
         if (frameCount == 30)
         {
@@ -463,6 +519,8 @@ namespace Archipelago {
     void OnLockedDoorTried(LevelIds level)
     {
         LOG_INFO("Locked door tried for level " << static_cast<int>(level));
+        const char* key = KeyForLevel(level);
+        AddMessage(key ? std::string("Locked: needs ") + key : std::string("Locked"));
     }
 
     LevelIds WellDestination(const Path_WellExpress* pExpress)
