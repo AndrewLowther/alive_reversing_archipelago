@@ -436,10 +436,20 @@ void Door::vUpdate_41EBE0()
         bool apLocked = false;
 
         #if ARCHIPELAGO_CLIENT
+        // Check if the door is locked by key or Mudokon count
         if (Path_TLV* pTlv = sPath_dword_BB47C0->TLV_From_Offset_Lvl_Cam_4DB770(field_F4_tlvInfo))
         {
             const Path_Door* pDoorTlv = static_cast<const Path_Door*>(pTlv);
-            apLocked = pDoorTlv->field_10_level == LevelIds::eBrewery_Ender_10 && !Archipelago::FinalDoorOpen();
+            apLocked = (pDoorTlv->field_10_level == LevelIds::eBrewery_Ender_10 && !Archipelago::FinalDoorOpen()) || Archipelago::IsDestinationLocked(pDoorTlv->field_10_level);
+
+            // Add a placeholder to handle a message to the user if the door is tried but is locked
+            if (apLocked && sActiveHero_5C1B68
+                && FP_Abs(sActiveHero_5C1B68->field_B8_xpos - field_B8_xpos) < FP_FromInteger(15)
+                && FP_Abs(sActiveHero_5C1B68->field_BC_ypos - field_BC_ypos) < FP_FromInteger(20)
+                && (sInputObject_5BD4E0.field_0_pads[sCurrentControllerIndex_5C1BBE].field_C_held & InputCommands::Enum::eUp))
+            {
+                Archipelago::OnLockedDoorTried(pDoorTlv->field_10_level);
+            }
         }
         #endif
 

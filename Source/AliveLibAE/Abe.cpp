@@ -56,6 +56,10 @@
 #include "Sys_common.hpp"
 #include "Grid.hpp"
 
+#if ARCHIPELAGO_CLIENT
+#include "Archipelago.hpp"
+#endif
+
 using TAbeMotionFunction = decltype(&Abe::Motion_0_Idle_44EEB0);
 
 #define MAKE_STRINGS(VAR) #VAR,
@@ -3244,13 +3248,26 @@ void Abe::Motion_0_Idle_44EEB0()
 
                 case TlvTypes::WellExpress_23:
                 {
+                    #if ARCHIPELAGO_CLIENT
+                    {
+                        // Check if the destination is locked
+                        const Path_WellExpress* pExpress = static_cast<const Path_WellExpress*>(pTlv);
+                        const LevelIds toLevel = Archipelago::WellDestination(pExpress);
+                        if (Archipelago::IsDestinationLocked(toLevel))
+                        {
+                            Archipelago::OnLockedDoorTried(toLevel);
+                            break;
+                        }
+                    }
+                    #endif
+
+                    // Bail if scale doesn't match
+                    Path_WellBase* pWell = static_cast<Path_WellBase*>(pTlv);
                     if (field_114_flags.Get(Flags_114::e114_Bit10_Teleporting))
                     {
                         break;
                     }
 
-                    // Bail if scale doesn't match
-                    Path_WellBase* pWell = static_cast<Path_WellBase*>(pTlv);
                     if ((pWell->field_0_scale != Scale_short::eFull_0 || field_CC_sprite_scale != FP_FromDouble(1.0)) && (pWell->field_0_scale != Scale_short::eHalf_1 || field_CC_sprite_scale != FP_FromDouble(0.5)))
                     {
                         break;
@@ -8764,6 +8781,17 @@ s16 Abe::HandleDoAction_455BD0()
             }
 
             case TlvTypes::WellExpress_23:
+                #if ARCHIPELAGO_CLIENT
+                {
+                    const Path_WellExpress* pExpress = static_cast<const Path_WellExpress*>(pTlv);
+                    const LevelIds toLevel = Archipelago::WellDestination(pExpress);
+                    if (Archipelago::IsDestinationLocked(toLevel))
+                    {
+                        Archipelago::OnLockedDoorTried(toLevel);
+                        return eAbeMotions::Motion_34_DunnoBegin_44ECF0;
+                    }
+                }
+                #endif
                 field_FC_pPathTLV = pTlv;
                 return eAbeMotions::Motion_78_WellBegin_45C810;
 
