@@ -36,6 +36,13 @@ namespace Archipelago {
     bool IsLevelGateUnlocked(const char* name);
     bool FinalDoorOpen();
 
+    // Level lock methods
+    const char* KeyForLevel(LevelIds level);
+    bool LevelAllowed(LevelIds level);
+    bool IsDestinationLocked(LevelIds toLevel);
+    void OnLockedDoorTried(LevelIds toLevel);
+    LevelIds WellDestination(const Path_WellExpress* pExpress);
+
 }
 
 #endif

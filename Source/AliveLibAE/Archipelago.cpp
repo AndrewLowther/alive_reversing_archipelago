@@ -19,6 +19,34 @@
 
 namespace {
 
+    struct GatewayDoor {
+        LevelIds level;
+        s16 path;
+        s16 camera;
+        const char* key;
+    };
+
+    const GatewayDoor kGatewayDoors[] = {
+        {
+            LevelIds::eFeeCoDepot_5,
+            2,
+            3,
+            "Slig Barracks Key"
+        },
+        {
+            LevelIds::eFeeCoDepot_5,
+            2,
+            4,
+            "Bonewerkz Key"
+        },
+        {
+            LevelIds::eFeeCoDepot_5,
+            2,
+            9,
+            "Soulstorm Brewery Key"
+        }
+    };
+
     const char* kEventLogFile = "archipelago_events.jsonl";
     const char* kUnlocksFile = "archipelago_unlocks.txt";
     const char* kEventsFile = "archipelago_events.txt";
@@ -28,6 +56,7 @@ namespace {
     std::map<int, Archipelago::VisitedLevel> sVisited;
     int frameCount = 0;
     int sMudokonsRequired = 0;
+    int sLevelKeys = 0;
     bool sAbeWasDead = false;
     std::time_t lastDeathTime = 0;
     static long long sLastKillHandled = 0;
@@ -134,6 +163,7 @@ namespace Archipelago {
     {
         std::map<std::string, int> fresh;
         int freshRequired = 0;
+        int freshLevelKeys = 0;
         if (FILE* file = std::fopen(kUnlocksFile, "r"))
         {
             char line[256];
@@ -157,6 +187,10 @@ namespace Archipelago {
                         {
                             freshRequired = std::stoi(value);
                         }
+                        else if (key == "level_keys")
+                        {
+                            freshLevelKeys = std::stoi(value);
+                        }
                     }
                     continue;
                 }
@@ -178,6 +212,11 @@ namespace Archipelago {
         {
             sMudokonsRequired = freshRequired;
             LOG_INFO("Mudokons required changed (" << sMudokonsRequired << ")");
+        }
+        if (freshLevelKeys != sLevelKeys)
+        {
+            sLevelKeys = freshLevelKeys;
+            LOG_INFO("Level keys changed (" << sLevelKeys << ")");
         }
     }
 
@@ -251,7 +290,9 @@ namespace Archipelago {
             {
                 const bool stillThere = static_cast<int>(gMap_5C3030.field_0_current_level) == static_cast<int>(sPendingLevel)
                      && gMap_5C3030.field_2_current_path == sPendingPath;
-                if (!stillThere || sGnFrame_5C1B84 - sPendingSinceFrame > 900)
+                // Check we can record the level, if not then bail it out
+                const bool levelAllowed = LevelAllowed(sPendingLevel);
+                if (!stillThere || !levelAllowed || sGnFrame_5C1B84 - sPendingSinceFrame > 900)
                 {
                     sPending = false;
                 }
@@ -353,6 +394,81 @@ namespace Archipelago {
     {
         LoadVisited();
         return sVisited;
+    }
+
+    // Label each key for each level, technically you need all the previous keys
+    // as well, however the game is pretty linear so we can safely just check
+    // the key for the current level
+    const char* KeyForLevel(LevelIds level)
+    {
+        switch (level)
+        {
+            case LevelIds::eMudancheeVault_4:
+            case LevelIds::eMudancheeVault_Ender_7:
+                return "Mudanchee Vault Key";
+            case LevelIds::eMudomoVault_3:
+            case LevelIds::eMudomoVault_Ender_11:
+                return "Mudomo Vault Key";
+            case LevelIds::eFeeCoDepot_5:
+            case LevelIds::eFeeCoDepot_Ender_12:
+                return "FeeCo Depot Key";
+            case LevelIds::eBarracks_6:
+            case LevelIds::eBarracks_Ender_13:
+                return "Slig Barracks Key";
+            case LevelIds::eBonewerkz_8:
+            case LevelIds::eBonewerkz_Ender_14:
+                return "Bonewerkz Key";
+            case LevelIds::eBrewery_9:
+            case LevelIds::eBrewery_Ender_10:
+                return "Soulstorm Brewery Key";
+            default:
+                return nullptr;
+        }
+    }
+
+    // Do we have the key? This won't actively block you, however
+    // it will not record for the level selector, the idea being that
+    // secret areas set in the levels gated with a key should continue working
+    // as normal, accessing a secret area will require using the level select
+    // to go to the level that the secret area lives in.
+    bool LevelAllowed(LevelIds level)
+    {
+        const char* key = KeyForLevel(level);
+        return !sLevelKeys || key == nullptr || ItemCount(key) != 0;
+    }
+
+    bool IsDestinationLocked(LevelIds toLevel)
+    {
+        if (!sLevelKeys)
+        {
+            return false;
+        }
+        // For the level special cases, run this function to close the doors
+        for (const GatewayDoor& g : kGatewayDoors)
+        {
+            if (gMap_5C3030.field_0_current_level == g.level
+                && gMap_5C3030.field_2_current_path == g.path
+                && gMap_5C3030.field_4_current_camera == g.camera)
+            {
+                return ItemCount(g.key) == 0;
+            }
+        }
+        if (toLevel == gMap_5C3030.field_0_current_level)
+        {
+            return false;
+        }
+        return !LevelAllowed(toLevel);
+    }
+
+    void OnLockedDoorTried(LevelIds level)
+    {
+        LOG_INFO("Locked door tried for level " << static_cast<int>(level));
+    }
+
+    LevelIds WellDestination(const Path_WellExpress* pExpress)
+    {
+        const bool enabled = SwitchStates_Get_466020(pExpress->field_2_switch_id) != 0;
+        return enabled ? pExpress->field_24_enabled_well_level : pExpress->field_1C_disabled_well_level;
     }
 
 }
