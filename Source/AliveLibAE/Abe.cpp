@@ -7772,6 +7772,10 @@ void Abe::Motion_112_Chant_45B1C0()
 
             pPossessTarget->VPossessed_408F70();
 
+            #if ARCHIPELAGO_CLIENT
+            Archipelago::OnPossessed(pPossessTarget->Type());
+            #endif
+
             field_154_possessed_object_id = -1;
 
             if (sControlledCharacter_5C1B8C->Type() == AETypes::eSlig_125 || sControlledCharacter_5C1B8C->Type() == AETypes::eFlyingSlig_54 || sControlledCharacter_5C1B8C->Type() == AETypes::eCrawlingSlig_26 || sControlledCharacter_5C1B8C->Type() == AETypes::eGlukkon_67)
