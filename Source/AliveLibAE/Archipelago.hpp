@@ -47,6 +47,7 @@ namespace Archipelago {
 
     // Enemies as items checks
     void OnPossessed(AETypes type);
+    s32 ChantFrames(s32 vanillaFrames);
 
 }
 

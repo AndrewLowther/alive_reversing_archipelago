@@ -581,6 +581,13 @@ namespace Archipelago {
         WriteEventLog(buffer);
     }
 
+    s32 ChantFrames(s32 vanillaFrames)
+    {
+        // Increase the chant speed by 2x
+        constexpr s32 kChantSpeed = 2;
+        return (vanillaFrames + kChantSpeed - 1) / kChantSpeed;
+    }
+
 }
 
 #endif
