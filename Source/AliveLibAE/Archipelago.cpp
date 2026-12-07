@@ -8,6 +8,7 @@
 #include "DebugHelpers.hpp"
 #include "QuikSave.hpp"
 #include "PsxDisplay.hpp"
+#include "BaseGameObject.hpp"
 #include "stdlib.hpp"
 
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include <string>
 #include <iostream>
 #include <chrono>
+#include <utility>
 
 #if ARCHIPELAGO_CLIENT
 
@@ -176,6 +178,27 @@ namespace {
         for (const Message& m : sMessages)
         {
             DebugFont_Printf_4F8B60(0, "%s\n", m.mText.c_str());
+        }
+    }
+
+    const char* PossessionName(AETypes type)
+    {
+        switch (type)
+        {
+            case AETypes::eSlig_125:
+                return "slig";
+            case AETypes::eFlyingSlig_54:
+                return "flying_slig";
+            case AETypes::eCrawlingSlig_26:
+                return "crawling_slig";
+            case AETypes::eGlukkon_67:
+                return "glukkon";
+            case AETypes::eParamite_96:
+                return "paramite";
+            case AETypes::eScrab_112:
+                return "scrab";
+            default:
+                return nullptr;
         }
     }
 }
@@ -527,6 +550,42 @@ namespace Archipelago {
     {
         const bool enabled = SwitchStates_Get_466020(pExpress->field_2_switch_id) != 0;
         return enabled ? pExpress->field_24_enabled_well_level : pExpress->field_1C_disabled_well_level;
+    }
+
+    void OnPossessed(AETypes type)
+    {
+        const char* name = PossessionName(type);
+        if (!name)
+        {
+            return;
+        }
+
+        static std::set<std::tuple<int, int, int>> sSent;
+        const int level = static_cast<int>(gMap_5C3030.field_0_current_level);
+        const int path = gMap_5C3030.field_2_current_path;
+        if (!sSent.insert({
+            static_cast<int>(type),
+            level,
+            path
+        }).second)
+        {
+            return;
+        }
+
+        char_type buffer[160] = {};
+        std::snprintf(
+            buffer,
+            sizeof(buffer),
+            "{\"event\": \"possess\", \"type\": \"%s\", \"level\": %d, \"path\": %d}", name, level, path
+        );
+        WriteEventLog(buffer);
+    }
+
+    s32 ChantFrames(s32 vanillaFrames)
+    {
+        // Increase the chant speed by 2x
+        constexpr s32 kChantSpeed = 2;
+        return (vanillaFrames + kChantSpeed - 1) / kChantSpeed;
     }
 
 }

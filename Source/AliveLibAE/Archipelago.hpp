@@ -2,10 +2,12 @@
 
 #include "../AliveLibCommon/FunctionFwd.hpp"
 #include "../AliveLibCommon/relive_config.h"
+#include "BaseGameObject.hpp"
 #include "Map.hpp"
 #include <vector>
 #include <string>
 #include <set>
+#include <utility>
 
 #if ARCHIPELAGO_CLIENT
 
@@ -42,6 +44,10 @@ namespace Archipelago {
     bool IsDestinationLocked(LevelIds toLevel);
     void OnLockedDoorTried(LevelIds toLevel);
     LevelIds WellDestination(const Path_WellExpress* pExpress);
+
+    // Enemies as items checks
+    void OnPossessed(AETypes type);
+    s32 ChantFrames(s32 vanillaFrames);
 
 }
 

@@ -3022,7 +3022,11 @@ void Abe::Motion_0_Idle_44EEB0()
         else
         {
             // Go to chanting.
+            #if ARCHIPELAGO_CLIENT
+            field_124_timer = sGnFrame_5C1B84 + Archipelago::ChantFrames(90);
+            #else
             field_124_timer = sGnFrame_5C1B84 + 90;
+            #endif
             field_106_current_motion = eAbeMotions::Motion_112_Chant_45B1C0;
             SND_SEQ_PlaySeq_4CA960(SeqId::MudokonChant1_10, 0, 1);
         }
@@ -7644,7 +7648,11 @@ void Abe::Motion_112_Chant_45B1C0()
                 New_RandomizedChant_Particle_45BC70(this);
             }
 
-            if (static_cast<s32>(sGnFrame_5C1B84) >= field_124_timer - 70)
+            s32 field_124_timer_mod = field_124_timer - 70;
+            #if ARCHIPELAGO_CLIENT
+            field_124_timer_mod = field_124_timer - Archipelago::ChantFrames(70);
+            #endif
+            if (static_cast<s32>(sGnFrame_5C1B84) >= field_124_timer_mod)
             {
                 if (pObj)
                 {
@@ -7671,7 +7679,11 @@ void Abe::Motion_112_Chant_45B1C0()
                 }
                 else
                 {
+                    #if ARCHIPELAGO_CLIENT
+                    field_124_timer = sGnFrame_5C1B84 + Archipelago::ChantFrames(70);
+                    #else
                     field_124_timer = sGnFrame_5C1B84 + 70;
+                    #endif
                     if (pOrbWhirlWind)
                     {
                         pOrbWhirlWind->ToStop_4E4050();
@@ -7695,7 +7707,11 @@ void Abe::Motion_112_Chant_45B1C0()
             field_154_possessed_object_id = pObj->field_8_object_id;
             SFX_Play_46FBA0(SoundEffect::PossessEffect_17, 0, -600);
             field_120_state.chant = ChantStates::ePossessVictim_1;
+            #if ARCHIPELAGO_CLIENT
+            field_124_timer = sGnFrame_5C1B84 + Archipelago::ChantFrames(30);
+            #else
             field_124_timer = sGnFrame_5C1B84 + 30;
+            #endif
 
             PSX_RECT bRect = {};
             pObj->vGetBoundingRect_424FD0(&bRect, 1);
@@ -7771,6 +7787,10 @@ void Abe::Motion_112_Chant_45B1C0()
             sControlledCharacter_5C1B8C = pPossessTarget;
 
             pPossessTarget->VPossessed_408F70();
+
+            #if ARCHIPELAGO_CLIENT
+            Archipelago::OnPossessed(pPossessTarget->Type());
+            #endif
 
             field_154_possessed_object_id = -1;
 
