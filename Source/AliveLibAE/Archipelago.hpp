@@ -25,7 +25,8 @@ namespace Archipelago {
         bool fullScale;
     };
 
-    const std::map<int, VisitedLevel>& VisitedLevels();
+    const std::map<int, VisitedLevel> VisitedLevels();
+    const std::map<int, VisitedLevel> VisitedPaths(const VisitedLevel& visit);
 
     // Public methods
     void Tick();

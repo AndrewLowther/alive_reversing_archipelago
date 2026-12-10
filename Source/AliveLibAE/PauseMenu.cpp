@@ -720,6 +720,48 @@ void PauseMenu::ArchipelagoPauseMenuUpdate()
 }
 
 static std::vector<std::string> sLabels;
+
+std::vector<ArchipelagoPauseMenuItem> archipelagoPathSelectMenuItems;
+ArchipelagoPauseMenu archipelagoPathSelectMenu(&archipelagoPathSelectMenuItems, "Path Select");
+
+void RebuildArchipelagoPathSelectMenuItems(const Archipelago::VisitedLevel& visit)
+{
+    archipelagoPathSelectMenuItems.clear();
+    sLabels.clear();
+    sLabels.reserve(Archipelago::VisitedPaths(visit).size());
+
+    for (const auto& entry : Archipelago::VisitedPaths(visit))
+    {
+        const Archipelago::VisitedLevel pathVisit = entry.second;
+
+        const char_type* label = "Unknown";
+        for (const PerLvlData& row : gPerLvlData_561700)
+        {
+            if (static_cast<int>(row.field_4_level) == pathVisit.level)
+            {
+                sLabels.push_back(std::string(row.field_0_display_name) + " - Path: " + std::to_string(pathVisit.path));
+                label = sLabels.back().c_str();
+                break;
+            }
+        }
+
+        archipelagoPathSelectMenuItems.push_back({label, [pathVisit](ArchipelagoPauseMenu*) {
+            archipelagoMenuStack.clear();
+            pPauseMenu_5C9300->ArchipelagoRestartAt(pathVisit);
+        }});
+    }
+
+    if (archipelagoPathSelectMenuItems.empty())
+    {
+        archipelagoPathSelectMenuItems.push_back({
+            "Play the game a little first.",
+            [](ArchipelagoPauseMenu*) {}
+        });
+    }
+
+    archipelagoPathSelectMenuItems.push_back({"Back", [](ArchipelagoPauseMenu* menu) { menu->GoBack(pPauseMenu_5C9300); }});
+}
+
 std::vector<ArchipelagoPauseMenuItem> archipelagoLevelSelectMenuItems;
 ArchipelagoPauseMenu archipelagoLevelSelectMenu(&archipelagoLevelSelectMenuItems, "Level Select");
 
@@ -741,15 +783,17 @@ void RebuildArchipelagoLevelSelectMenuItems()
         {
             if (static_cast<int>(row.field_4_level) == visit.level)
             {
-                sLabels.push_back(std::string(row.field_0_display_name) + " - Path: " + std::to_string(visit.path));
+                sLabels.push_back(std::string(row.field_0_display_name));
                 label = sLabels.back().c_str();
                 break;
             }
         }
 
         archipelagoLevelSelectMenuItems.push_back({label, [visit](ArchipelagoPauseMenu*) {
+            RebuildArchipelagoPathSelectMenuItems(visit);
             archipelagoMenuStack.clear();
-            pPauseMenu_5C9300->ArchipelagoRestartAt(visit);
+            archipelagoPathSelectMenu.Reset();
+            archipelagoPathSelectMenu.Activate();
         }});
     }
 

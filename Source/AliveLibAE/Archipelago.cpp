@@ -110,7 +110,10 @@ namespace {
 
     void LoadVisited()
     {
-        if (sVisitedLoaded) { return; }
+        if (sVisitedLoaded)
+        {
+            return;
+        }
         sVisitedLoaded = true;
         if (FILE* file = std::fopen(kVisitedFile, "r"))
         {
@@ -469,10 +472,31 @@ namespace Archipelago {
         return sMudokonsRequired <= 0 || ItemCount("Mudokon") >= sMudokonsRequired;
     }
 
-    const std::map<int, VisitedLevel>& VisitedLevels()
+    const std::map<int, VisitedLevel> VisitedLevels()
     {
         LoadVisited();
-        return sVisited;
+        std::map<int, VisitedLevel> uniqueLevels;
+        for (const auto& entry : sVisited)
+        {
+            const VisitedLevel& visit = entry.second;
+            uniqueLevels[visit.level] = visit;
+        }
+        return uniqueLevels;
+    }
+
+    const std::map<int, VisitedLevel> VisitedPaths(const VisitedLevel& visit)
+    {
+        LoadVisited();
+        std::map<int, VisitedLevel> uniquePaths;
+        for (const auto& entry : sVisited)
+        {
+            const VisitedLevel& pathVisit = entry.second;
+            if (pathVisit.level == visit.level)
+            {
+                uniquePaths[pathVisit.path] = pathVisit;
+            }
+        }
+        return uniquePaths;
     }
 
     // Label each key for each level, technically you need all the previous keys
